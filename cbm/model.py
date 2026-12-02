@@ -139,8 +139,7 @@ class SideChannelXtoC(nn.Module):
         super(SideChannelXtoC, self).__init__()
         self.all_fc = nn.ModuleList()
         for _ in range(out_dim):
-            if dropout:
-                self.all_fc.append(FC(input_dim, dropout = True, p_dropout = p_dropout))
+            self.all_fc.append(FC(input_dim, dropout = dropout, p_dropout = p_dropout))
 
     def forward(self, x):
         return [fc(x) for fc in self.all_fc]
@@ -359,15 +358,37 @@ def train_and_evaluate(args):
 
             # L1 regularisation for CtoY layer to ensure concept sparsity
             if args.ctoy_reg:
-                l1_norm_cbm = sum(torch.abs(weights_tensor_cbm)) / num_concepts
-                l1_norm_sc = sum(torch.abs(weights_tensor_sc)) / args.sc_out_dim
+                # l1_norm_cbm = sum(torch.abs(weights_tensor_cbm)) / num_concepts
+                # l1_norm_sc = sum(torch.abs(weights_tensor_sc)) / args.sc_out_dim
+                c2y_weight = ModelXtoCtoY.c2y.linear.weight
+                l1_norm_cbm = c2y_weight[:num_concepts].abs().sum() / num_concepts
+                l1_norm_sc = c2y_weight[num_concepts:].abs().sum() / args.sc_out_dim
                 joint_loss += l1_norm_cbm * args.alpha + l1_norm_sc * args.beta
 
             # L2 regularisation for CtoY layer to control weight magnitude
             if args.ctoy_reg_l2:
-                l2_norm_cbm = sum(torch.square(weights_tensor_cbm)) / num_concepts
-                l2_norm_sc = sum(torch.square(weights_tensor_sc)) / args.sc_out_dim
+                # l2_norm_cbm = sum(torch.square(weights_tensor_cbm)) / num_concepts
+                # l2_norm_sc = sum(torch.square(weights_tensor_sc)) / args.sc_out_dim
+                c2y_weight = ModelXtoCtoY.c2y.linear.weight
+                l2_norm_cbm = c2y_weight[:num_concepts].square().sum() / num_concepts
+                l2_norm_sc = c2y_weight[num_concepts:].square().sum() / args.sc_out_dim
                 joint_loss += l2_norm_cbm * args.alpha + l2_norm_sc * args.beta
+
+            if args.sc_reg == "l1":
+                l1_norm_sc = sum(
+                    param.abs().sum()
+                    for name, param in ModelXtoCtoY.named_parameters()
+                    if name.startswith("sc") and name.endswith(".weight") and param.requires_grad
+                )
+                joint_loss += l1_norm_sc * args.sc_reg_weight
+
+            if args.sc_reg == "l2":
+                l2_norm_sc = sum(
+                    param.square().sum()
+                    for name, param in ModelXtoCtoY.named_parameters()
+                    if name.startswith("sc") and name.endswith(".weight") and param.requires_grad
+                )
+                joint_loss += l2_norm_sc * args.sc_reg_weight
                 
             joint_loss.backward()
             optimiser.step()
@@ -575,6 +596,8 @@ if __name__ == "__main__":
     ap.add_argument("--lambda-2", type = float, nargs = "?", default = 0.1, help = "weight for side channel regularisation term")
     ap.add_argument("--dropout", action = "store_true", help = "switch on dropout for SC submodules")
     ap.add_argument("--p-dropout", type = float, help = "probability for dropout for SC submodules")
+    ap.add_argument("--sc-reg", type = str, nargs = "?", default = None, help = "method for side channel weight regularisation")
+    ap.add_argument("--sc-reg-weight", type = float, nargs = "?", default = 0.1, help = "weight for SC weight regularisation")
     ap.add_argument("--ctoy-reg", action = "store_true", help = "swith on L1 regularisation in CtoY layer")
     ap.add_argument("--ctoy-reg-l2", action = "store_true", help = "swith on L2 regularisation in CtoY layer")
     ap.add_argument("--alpha", type = float, nargs = "?", default = 0.0, help = "weight for C-Y regularisation of weights related to CBM")
