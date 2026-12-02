@@ -164,8 +164,8 @@ def main(args):
         os.makedirs(args.outfolder)
 
     # read SubgraphX results
-    df = pd.read_csv(args.subgraphx_file, header = 0)
-    print(f"Eval for {args.subgraphx_file} \n")
+    df = pd.read_csv(args.gnnexplainer_file, header = 0)
+    print(f"Eval for {args.gnnexplainer_file} \n")
 
     # get cooccurrence counts with positive class for every substructure
     cooc_counts = get_counts(df)
@@ -218,8 +218,8 @@ def main_seq(args):
         os.makedirs(args.outfolder)
 
     # read SubgraphX results
-    df = pd.read_csv(args.subgraphx_file, header = 0)
-    print(f"Eval for {args.subgraphx_file} \n")
+    df = pd.read_csv(args.gnnexplainer_file, header = 0)
+    print(f"Eval for {args.gnnexplainer_file} \n")
 
     for i in range(1, 7):
         print(f"max_nodes = {i}")
@@ -279,7 +279,7 @@ if __name__ == "__main__":
     out_default = "gnnexplainer_eval"
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--subgraphx-file", type = str, help = "path to csv file with identified substructures")
+    ap.add_argument("--gnnexplainer-file", type = str, help = "path to csv file with identified substructures")
     ap.add_argument("--present-concepts", type = str, nargs = "?", default = present_default, help = "path to json file with present concepts")
     ap.add_argument("--deleted-concepts", type = str, nargs = "?", default = deleted_default, help = "path to json file with deleted concepts")
     ap.add_argument("--perfect-file", type = str, nargs = "?", default = perfect_default, help = "path to csv file with perfect dataset (all concepts)")
