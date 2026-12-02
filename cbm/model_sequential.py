@@ -92,13 +92,18 @@ class CtoY(nn.Module):
 
 # fully connected module for prediction of one concept
 class FC(nn.Module):
-    def __init__(self, input_dim, hidden_dim = 768*2) -> None:
+    def __init__(self, input_dim, dropout: bool = False, p_dropout: float = 0.0) -> None:
         super(FC, self).__init__()
-        self.stack = nn.Sequential(
-            # nn.Linear(input_dim, hidden_dim),
-            # nn.ReLU(),
-            nn.Linear(input_dim, 1)
-        )
+
+        if not dropout:
+            self.stack = nn.Sequential(
+                nn.Linear(input_dim, 1)
+            )
+        else:
+            self.stack = nn.Sequential(
+                nn.Linear(input_dim, 1),
+                StochasticDepth(p = p_dropout, mode = "batch")
+            )
 
     def forward(self, x):
         return self.stack(x)
@@ -130,15 +135,14 @@ class SideChannel(nn.Module):
 
 # side channel with architecture like XtoC (1 FC per hidden concept)
 class SideChannelXtoC(nn.Module):
-    def __init__(self, input_dim = 768, out_dim = 1) -> None:
+    def __init__(self, input_dim = 768, out_dim = 1, dropout: bool = False, p_dropout: float = 0.0) -> None:
         super(SideChannelXtoC, self).__init__()
         self.all_fc = nn.ModuleList()
         for _ in range(out_dim):
-            self.all_fc.append(FC(input_dim))
+            self.all_fc.append(FC(input_dim, dropout = dropout, p_dropout = p_dropout))
 
     def forward(self, x):
         return [fc(x) for fc in self.all_fc]
-
 
 def gumbel_sigmoid(logits: Tensor, tau: float = 1, hard: bool = False, threshold: float = 0.5) -> Tensor:
     # gradient approximation for binary concept neurons, based on
@@ -228,7 +232,7 @@ class XtoCtoY(nn.Module):
         return [y_pred, c_logits_pre, c_preds, c_preds_sc, y_pred_sc, y_pred_cb]
 
 # function for calling full model
-def full_cbm(num_concepts, in_dims = 768, side_channel = False, sc_hard = False, sc_out_dim = 0, w_cbm = None) -> XtoCtoY:
+def full_cbm(num_concepts, in_dims = 768, side_channel = False, sc_hard = False, sc_out_dim = 0, w_cbm = None, dropout: bool = False, p_dropout: float = 0.0) -> XtoCtoY:
 
     # enable sequential training
     if not w_cbm:
@@ -239,7 +243,7 @@ def full_cbm(num_concepts, in_dims = 768, side_channel = False, sc_hard = False,
     c2y_layer = CtoY(input_dim = num_concepts + args.sc_out_dim)
     if side_channel:
         #sc = SideChannel(input_dim = in_dims, out_dim = args.sc_out_dim, p_drop = args.dropout_p)
-        sc = SideChannelXtoC(input_dim = in_dims, out_dim = args.sc_out_dim)
+        sc = SideChannelXtoC(input_dim = in_dims, out_dim = args.sc_out_dim, dropout = dropout, p_dropout = p_dropout)
         return XtoCtoY(x2c = x2c_layer, c2y = c2y_layer, side_channel = sc, sc_hard = sc_hard, num_concepts = num_concepts, sc_out_dim = sc_out_dim)
     else:
         return XtoCtoY(x2c = x2c_layer, c2y = c2y_layer, side_channel = None, num_concepts = num_concepts)
@@ -451,15 +455,37 @@ def train_and_evaluate(args):
 
             # L1 regularisation for CtoY layer to ensure concept sparsity
             if args.ctoy_reg:
-                l1_norm_cbm = sum(torch.abs(weights_tensor_cbm)) / num_concepts
-                l1_norm_sc = sum(torch.abs(weights_tensor_sc)) / args.sc_out_dim
+                # l1_norm_cbm = sum(torch.abs(weights_tensor_cbm)) / num_concepts
+                # l1_norm_sc = sum(torch.abs(weights_tensor_sc)) / args.sc_out_dim
+                c2y_weight = ModelXtoCtoY.c2y.linear.weight
+                l1_norm_cbm = c2y_weight[:num_concepts].abs().sum() / num_concepts
+                l1_norm_sc = c2y_weight[num_concepts:].abs().sum() / args.sc_out_dim
                 XtoY_loss += l1_norm_cbm * args.alpha + l1_norm_sc * args.beta
 
             # L2 regularisation for CtoY layer to control weight magnitude
             if args.ctoy_reg_l2:
-                l2_norm_cbm = sum(torch.square(weights_tensor_cbm)) / num_concepts
-                l2_norm_sc = sum(torch.square(weights_tensor_sc)) / args.sc_out_dim
+                # l2_norm_cbm = sum(torch.square(weights_tensor_cbm)) / num_concepts
+                # l2_norm_sc = sum(torch.square(weights_tensor_sc)) / args.sc_out_dim
+                c2y_weight = ModelXtoCtoY.c2y.linear.weight
+                l2_norm_cbm = c2y_weight[:num_concepts].square().sum() / num_concepts
+                l2_norm_sc = c2y_weight[num_concepts:].square().sum() / args.sc_out_dim
                 XtoY_loss += l2_norm_cbm * args.alpha + l2_norm_sc * args.beta
+
+            if args.sc_reg == "l1":
+                l1_norm_sc = sum(
+                    param.abs().sum()
+                    for name, param in ModelXtoCtoY.named_parameters()
+                    if name.startswith("sc") and name.endswith(".weight") and param.requires_grad
+                )
+                XtoY_loss += l1_norm_sc * args.sc_reg_weight
+
+            if args.sc_reg == "l2":
+                l2_norm_sc = sum(
+                    param.square().sum()
+                    for name, param in ModelXtoCtoY.named_parameters()
+                    if name.startswith("sc") and name.endswith(".weight") and param.requires_grad
+                )
+                XtoY_loss += l2_norm_sc * args.sc_reg_weight
                 
             XtoY_loss.backward()
             optimiser.step()
@@ -649,6 +675,10 @@ if __name__ == "__main__":
     ap.add_argument("--special-loss", action = "store_true", help = "switch to special concept loss (weighted)")
     ap.add_argument("--lambda-1", type = float, nargs = "?", default = 2.0, help = "weight for concept loss")
     ap.add_argument("--lambda-2", type = float, nargs = "?", default = 0.1, help = "weight for side channel regularisation term")
+    ap.add_argument("--dropout", action = "store_true", help = "switch on dropout for SC submodules")
+    ap.add_argument("--p-dropout", type = float, help = "probability for dropout for SC submodules")
+    ap.add_argument("--sc-reg", type = str, nargs = "?", default = None, help = "method for side channel weight regularisation")
+    ap.add_argument("--sc-reg-weight", type = float, nargs = "?", default = 0.1, help = "weight for SC weight regularisation")
     ap.add_argument("--ctoy-reg", action = "store_true", help = "swith on L1 regularisation in CtoY layer")
     ap.add_argument("--ctoy-reg-l2", action = "store_true", help = "swith on L2 regularisation in CtoY layer")
     ap.add_argument("--alpha", type = float, nargs = "?", default = 0.0, help = "weight for C-Y regularisation of weights related to CBM")
