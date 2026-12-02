@@ -44,7 +44,7 @@ def annotate(df: pd.DataFrame, substructures: dict) -> pd.DataFrame:
     return pd.concat([df, df_anno], axis = 1)
 
 
-def train_c2y(train_df: pd.DataFrame, input_dim: int, output_dir: str, num_epochs: int) -> CtoY:
+def train_c2y(train_df: pd.DataFrame, input_dim: int, output_dir: str, num_epochs: int, model_name: str) -> CtoY:
 
     # load data
     train_dataset = MolDataset(train_df)
@@ -80,7 +80,7 @@ def train_c2y(train_df: pd.DataFrame, input_dim: int, output_dir: str, num_epoch
         y_acc = accuracy_score(y_true_list, y_pred_list)
         if y_acc > best_acc_score:
             best_acc_score = y_acc
-            torch.save(model, f"{output_dir}/CtoY_old_concepts.pth")
+            torch.save(model, f"{output_dir}/CtoY_{model_name}_concepts.pth")
 
     return model
 
@@ -140,7 +140,7 @@ def main(args):
 
     # train C-Y model on "old" dataset
     print("training old model...")
-    old_model = train_c2y(train_df, input_dim = args.num_old_concepts, output_dir = args.out_dir, num_epochs = args.num_epochs)
+    old_model = train_c2y(train_df, input_dim = args.num_old_concepts, output_dir = args.out_dir, num_epochs = args.num_epochs, model_name = "old")
     old_metrics = evaluate_c2y(test_df, old_model)
 
     # load new concepts
@@ -155,7 +155,7 @@ def main(args):
 
     # train C-Y model on "new" dataset (with added concepts)
     print("training new model...")
-    new_model = train_c2y(train_df_new, input_dim = args.num_old_concepts + args.num_new_concepts, output_dir = args.out_dir, num_epochs = args.num_epochs)
+    new_model = train_c2y(train_df_new, input_dim = args.num_old_concepts + args.num_new_concepts, output_dir = args.out_dir, num_epochs = args.num_epochs, model_name = "new")
     new_metrics = evaluate_c2y(test_df_new, new_model)
 
     # compare performance of both concept sets
