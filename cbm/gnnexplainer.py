@@ -296,8 +296,8 @@ def main(args) -> None:
 
     # load CBM+SC model
     print("loading model...", flush = True)
-    encoder_trained = torch.load(args.encoder_file, weights_only = False, map_location = torch.device("cpu"))
-    XtoCtoY_trained = torch.load(args.cbm_file, weights_only = False, map_location = torch.device("cpu"))
+    encoder_trained = torch.load(args.encoder_file, weights_only = False, map_location = torch.device(DEVICE))
+    XtoCtoY_trained = torch.load(args.cbm_file, weights_only = False, map_location = torch.device(DEVICE))
     gnn_model = GNN(encoder_trained, XtoCtoY_trained)
     explainer_model = Wrapper(gnn_model, num_concepts = args.num_concepts, sc_out_dim = args.sc_out_dim)
 
@@ -371,8 +371,8 @@ def main_new(args):
 
     # load CBM+SC model
     print("loading model...", flush = True)
-    encoder_trained = torch.load(args.encoder_file, weights_only = False, map_location = torch.device("cpu"))
-    XtoCtoY_trained = torch.load(args.cbm_file, weights_only = False, map_location = torch.device("cpu"))
+    encoder_trained = torch.load(args.encoder_file, weights_only = False, map_location = torch.device(DEVICE))
+    XtoCtoY_trained = torch.load(args.cbm_file, weights_only = False, map_location = torch.device(DEVICE))
 
     # train new C-Y layer
     print("training C-Y layer...", flush = True)
@@ -381,7 +381,7 @@ def main_new(args):
     train_feature_attribution(model = feat_attr_model, data = data_loader, num_epochs = args.num_epochs, output_dir = args.output_dir, model_name = args.model_name)
 
     # load best model
-    feat_attr_model = torch.load(f"{args.output_dir}/FeatureAttributionModel_{args.model_name}.pth", weights_only = False)
+    feat_attr_model = torch.load(f"{args.output_dir}/FeatureAttributionModel_{args.model_name}.pth", weights_only = False, map_location = torch.device(DEVICE))
 
     # define GNNExplainer model
     print("getting explanations...", flush = True)
