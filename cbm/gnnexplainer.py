@@ -378,10 +378,10 @@ def main_new(args):
     print("training C-Y layer...")
     CtoY_untrained = CtoY(args.sc_out_dim)
     feat_attr_model = FeatureAttributionModel(encoder_trained, XtoCtoY_trained, CtoY_untrained)
+    train_feature_attribution(model = feat_attr_model, data = data_loader, num_epochs = args.num_epochs, output_dir = args.output_dir, model_name = args.model_name)
 
     # load best model
     feat_attr_model = torch.load(f"{args.output_dir}/FeatureAttributionModel_{args.model_name}.pth", weights_only = False)
-    train_feature_attribution(model = feat_attr_model, data = data_loader, num_epochs = args.num_epochs, output_dir = args.output_dir, model_name = args.model_name)
 
     # define GNNExplainer model
     print("getting explanations...")
