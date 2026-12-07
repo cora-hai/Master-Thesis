@@ -170,7 +170,7 @@ def train_feature_attribution(model: FeatureAttributionModel, data, num_epochs: 
             torch.save(model, f"{output_dir}/FeatureAttributionModel_{model_name}.pth")
 
         if (i+1) % 10 == 0:
-            print(f"epoch {i+1} | y acc = {y_acc}")
+            print(f"epoch {i+1} | y acc = {y_acc}", flush = True)
 
 
 
@@ -295,19 +295,19 @@ def get_top_subgraph_smiles(smiles: str, explanation, top_k_atoms: int = 6) -> s
 def main(args) -> None:
 
     # load CBM+SC model
-    print("loading model...")
+    print("loading model...", flush = True)
     encoder_trained = torch.load(args.encoder_file, weights_only = False, map_location = torch.device("cpu"))
     XtoCtoY_trained = torch.load(args.cbm_file, weights_only = False, map_location = torch.device("cpu"))
     gnn_model = GNN(encoder_trained, XtoCtoY_trained)
     explainer_model = Wrapper(gnn_model, num_concepts = args.num_concepts, sc_out_dim = args.sc_out_dim)
 
     # load data into dataset
-    print("loading data...")
+    print("loading data...", flush = True)
     df = pd.read_csv(args.data_file, header = 0)
     dataset = dataframe_to_pyg_dataset(df, smiles_col = "Drug", label_col = "Y")
 
     # define GNNExplainer model
-    print("getting explanations...")
+    print("getting explanations...", flush = True)
     explainer = Explainer(
         model = explainer_model,
         algorithm = GNNExplainer(epochs=args.explainer_epochs),
@@ -359,7 +359,7 @@ def main(args) -> None:
 def main_new(args):
 
     # load data into dataset
-    print("loading data...")
+    print("loading data...", flush = True)
     df = pd.read_csv(args.data_file, header = 0)
     dataset_expl = dataframe_to_pyg_dataset(df, smiles_col = "Drug", label_col = "Y")
     X = df.drop(columns = ['Drug', 'Y', 'Drug_ID'])
@@ -370,12 +370,12 @@ def main_new(args):
 
 
     # load CBM+SC model
-    print("loading model...")
+    print("loading model...", flush = True)
     encoder_trained = torch.load(args.encoder_file, weights_only = False, map_location = torch.device("cpu"))
     XtoCtoY_trained = torch.load(args.cbm_file, weights_only = False, map_location = torch.device("cpu"))
 
     # train new C-Y layer
-    print("training C-Y layer...")
+    print("training C-Y layer...", flush = True)
     CtoY_untrained = CtoY(args.sc_out_dim)
     feat_attr_model = FeatureAttributionModel(encoder_trained, XtoCtoY_trained, CtoY_untrained)
     train_feature_attribution(model = feat_attr_model, data = data_loader, num_epochs = args.num_epochs, output_dir = args.output_dir, model_name = args.model_name)
@@ -384,7 +384,7 @@ def main_new(args):
     feat_attr_model = torch.load(f"{args.output_dir}/FeatureAttributionModel_{args.model_name}.pth", weights_only = False)
 
     # define GNNExplainer model
-    print("getting explanations...")
+    print("getting explanations...", flush = True)
     explainer = Explainer(
         model = feat_attr_model,
         algorithm = GNNExplainer(epochs=args.explainer_epochs),
