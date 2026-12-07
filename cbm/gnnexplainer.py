@@ -377,7 +377,7 @@ def main_new(args):
     # train new C-Y layer
     print("training C-Y layer...", flush = True)
     CtoY_untrained = CtoY(args.sc_out_dim)
-    feat_attr_model = FeatureAttributionModel(encoder_trained, XtoCtoY_trained, CtoY_untrained)
+    feat_attr_model = FeatureAttributionModel(encoder_trained, XtoCtoY_trained, CtoY_untrained).to(DEVICE)
     train_feature_attribution(model = feat_attr_model, data = data_loader, num_epochs = args.num_epochs, output_dir = args.output_dir, model_name = args.model_name)
 
     # load best model
