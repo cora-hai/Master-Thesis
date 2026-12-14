@@ -355,7 +355,7 @@ def train_and_evaluate(args):
                 if args.sc_ce_loss:
                     loss_sc = nn.BCEWithLogitsLoss().to(DEVICE)
                     SC_logits_stacked = torch.stack(SC_logits, dim = 1).squeeze()
-                    zero_tensor = torch.zeros(size = SC_logits_stacked.size())
+                    zero_tensor = torch.zeros(size = SC_logits_stacked.size()).to(DEVICE)
                     sc_reg = loss_sc(SC_logits_stacked, zero_tensor)
                     
                 else:
