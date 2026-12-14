@@ -209,28 +209,27 @@ class XtoCtoY(nn.Module):
             y_logits = torch.stack([self.c2y(concat[i]) for i in range(concat.size(0))], dim = 0) 
             y_pred = self.sigmoid(y_logits)
 
+            # get task prediction solely based on concept bottleneck predictions
+            padding_tensor = torch.zeros(self.sc_out_dim).to(DEVICE)
+            y_logits_cb = torch.stack([self.c2y(torch.cat([c_preds[i], padding_tensor], dim = -1)) for i in range(c_preds.size(0))], dim = 0)
+
+            # get task prediction solely based on side channel predictions
+            padding_tensor = torch.zeros(c_preds_sc.size(0), self.num_concepts).to(DEVICE)
+            y_logits_sc = self.c2y(torch.cat([padding_tensor, c_preds_sc], dim = -1))
+            y_pred_sc = self.sigmoid(y_logits_sc)
+
         else:
             y_logits = torch.stack([self.c2y(c_preds[i]) for i in range(c_preds.size(0))], dim = 0) 
             y_pred = self.sigmoid(y_logits)
 
-        # get task prediction solely based on concept bottleneck predictions
-        if self.sc:
-            padding_tensor = torch.zeros(self.sc_out_dim).to(DEVICE)
-            y_logits_cb = torch.stack([self.c2y(torch.cat([c_preds[i], padding_tensor], dim = -1)) for i in range(c_preds.size(0))], dim = 0)
-        else:
-            y_logits_cb = torch.stack([self.c2y(c_preds[i]) for i in range(c_preds.size(0))], dim = 0)
-        y_pred_cb = self.sigmoid(y_logits_cb)
-
-        # get task prediction solely based on side channel predictions
-        if self.sc:
-            padding_tensor = torch.zeros(c_preds_sc.size(0), self.num_concepts).to(DEVICE)
-            y_logits_sc = self.c2y(torch.cat([padding_tensor, c_preds_sc], dim = -1))
-            y_pred_sc = self.sigmoid(y_logits_sc)
-        else:
+            y_logits_cb = y_logits
             y_pred_sc = None
+            c_logits_sc_pre = None
             c_preds_sc = None
 
-        return [y_pred, c_logits_pre, c_preds, c_preds_sc, y_pred_sc, y_pred_cb]
+        y_pred_cb = self.sigmoid(y_logits_cb)
+
+        return [y_pred, c_logits_pre, c_preds, c_logits_sc_pre, c_preds_sc, y_pred_sc, y_pred_cb]
 
 # function for calling full model
 def full_cbm(num_concepts, in_dims = 768, side_channel = False, sc_hard = False, sc_out_dim = 0, dropout: bool = False, p_dropout: float = 0.0) -> XtoCtoY:
@@ -340,7 +339,7 @@ def train_and_evaluate(args):
 
             # run GNN encoding + CBM
             embeddings = encoder(batch)
-            XtoY_output, XtoC_logits, _, SC_preds, _, _ = ModelXtoCtoY(embeddings)
+            XtoY_output, XtoC_logits, _, SC_logits, SC_preds, _, _ = ModelXtoCtoY(embeddings)
 
             # loss calculation + backpropagation
             XtoC_logits = torch.stack(XtoC_logits, dim=1).squeeze()
@@ -353,7 +352,15 @@ def train_and_evaluate(args):
 
             # joint loss with regularisation for SC output:
             if args.side_channel:
-                sc_reg = (SC_preds.sum(axis = 1) / SC_preds.size(1)).sum() / SC_preds.size(0)
+                if args.sc_ce_loss:
+                    loss_sc = nn.BCEWithLogitsLoss().to(DEVICE)
+                    SC_logits_stacked = torch.stack(SC_logits, dim = 1).squeeze()
+                    zero_tensor = torch.zeros(size = SC_logits_stacked.size())
+                    sc_reg = loss_sc(SC_logits_stacked, zero_tensor)
+                    
+                else:
+                    sc_reg = (SC_preds.sum(axis = 1) / SC_preds.size(1)).sum() / SC_preds.size(0)
+
                 joint_loss += sc_reg * args.lambda_2
 
             # L1 regularisation for CtoY layer to ensure concept sparsity
@@ -423,7 +430,7 @@ def train_and_evaluate(args):
 
                 # run GNN encoding + CBM
                 embeddings = encoder(batch)
-                XtoY_output, _, XtoC_output, SC_concept_preds, _, _ = ModelXtoCtoY(embeddings)
+                XtoY_output, _, XtoC_output, _, SC_concept_preds, _, _ = ModelXtoCtoY(embeddings)
 
                 # get concept and output predictions per batch
                 y_true.extend(batch.y.cpu())
@@ -504,7 +511,7 @@ def train_and_evaluate(args):
 
             # run GNN encoding + CBM
             embeddings = encoder(batch)
-            XtoY_output, _, XtoC_output, SC_concept_preds, SC_task_output, CBM_task_output = ModelXtoCtoY(embeddings)
+            XtoY_output, _, XtoC_output, _, SC_concept_preds, SC_task_output, CBM_task_output = ModelXtoCtoY(embeddings)
             # print(f"{XtoC_output = }")
             # print(f"{SC_concept_preds = }")
             dot_cbm.extend(torch.tensordot(XtoC_output, weights_tensor_cbm, dims = 1).cpu())
@@ -525,7 +532,6 @@ def train_and_evaluate(args):
     # calculate concept and output accuracies
     c_true_all = np.vstack(c_true)
     c_pred_all = np.vstack(c_pred)
-    sc_pred_all = np.vstack(sc_pred)
     test_y_acc = accuracy_score(y_true, y_pred)
     test_y_acc_cbm = accuracy_score(y_true, y_pred_cbm)
     test_y_auroc = roc_auc_score(y_true, y_pred)
@@ -539,6 +545,7 @@ def train_and_evaluate(args):
     test_c_f1 = f1_score(c_true_all, c_pred_all, average = None, zero_division = 0)
     test_c_f1_mean = np.average(test_c_f1, weights = concept_rel_log_freq)
     if args.side_channel:
+        sc_pred_all = np.vstack(sc_pred)
         test_y_acc_sc = accuracy_score(y_true, y_pred_sc)
         test_y_auroc_sc = roc_auc_score(y_true, y_pred_sc)
         test_y_jaccard_sc = jaccard_score(y_true, y_pred_sc, zero_division = 0.0)
@@ -606,6 +613,7 @@ if __name__ == "__main__":
     ap.add_argument("--side-channel", action = "store_true", help = "activate side channel usage")
     ap.add_argument("--hard-sc", action = "store_true", help = "switch to binary side channel output instead of logits")
     ap.add_argument("--sc-out-dim", type = int, nargs = "?", default = 0, help = "number of nodes in side channel output")
+    ap.add_argument("--sc-ce-loss", action = "store_true", help = "switch to cross-entropy loss for SC")
     #ap.add_argument("--dropout-p", type = float, nargs = "?", default = 0.0, help = "dropout probability for side channel regularisation")
     ap.add_argument("--num-epochs", type = int, nargs = "?", default = 500, help = "number of epochs to train for")
     ap.add_argument("--seed", type = int, nargs = "?", default = 27, help = "random seed for reproducibility")
