@@ -500,7 +500,7 @@ def train_and_evaluate(args):
                 gram = sc_weights.T@sc_weights
                 id = torch.eye(args.sc_out_dim, device = DEVICE, dtype = sc_weights.dtype)
                 so_constraint = torch.linalg.matrix_norm(gram - id, ord = "fro")**2
-                joint_loss += args.lambda_ortho * so_constraint
+                XtoY_loss += args.lambda_ortho * so_constraint
 
             # linear independence via det of Gram matrix
             if args.indep_sc:
@@ -520,7 +520,7 @@ def train_and_evaluate(args):
                     eigvals = torch.linalg.eigvalsh(gram_reg).clamp_min(1e-6)
                     log_det = torch.log(eigvals).sum()
 
-                joint_loss += args.lambda_ortho * log_det
+                XtoY_loss += args.lambda_ortho * log_det
                     
                 
             XtoY_loss.backward()
