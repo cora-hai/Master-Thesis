@@ -492,6 +492,36 @@ def train_and_evaluate(args):
                     if name.startswith("sc") and name.endswith(".weight") and param.requires_grad
                 )
                 XtoY_loss += l2_norm_sc * args.sc_reg_weight
+
+            # soft orthogonality (Bansal et al., 2018)
+            if args.ortho_sc:
+                sc = ModelXtoCtoY.sc
+                sc_weights = torch.stack([fc.stack[0].weight.squeeze(0) for fc in sc.all_fc]).T
+                gram = sc_weights.T@sc_weights
+                id = torch.eye(args.sc_out_dim, device = DEVICE, dtype = sc_weights.dtype)
+                so_constraint = torch.linalg.matrix_norm(gram - id, ord = "fro")**2
+                joint_loss += args.lambda_ortho * so_constraint
+
+            # linear independence via det of Gram matrix
+            if args.indep_sc:
+                sc = ModelXtoCtoY.sc
+                sc_weights = torch.stack([fc.stack[0].weight.squeeze(0) for fc in sc.all_fc]).T
+
+                # normalise weights to prevent blow-up
+                sc_weights_norm = nn.functional.normalize(sc_weights, dim = 0, eps = 1e-12)
+                
+                gram = sc_weights_norm.T @ sc_weights_norm
+                id = torch.eye(args.sc_out_dim, device = DEVICE, dtype = sc_weights.dtype)
+                gram_reg = gram + 1e-6 * id
+                try:
+                    chol = torch.linalg.cholesky(gram_reg)
+                    log_det = 2.0 * torch.log(torch.diagonal(chol)).sum()
+                except RuntimeError:
+                    eigvals = torch.linalg.eigvalsh(gram_reg).clamp_min(1e-6)
+                    log_det = torch.log(eigvals).sum()
+
+                joint_loss += args.lambda_ortho * log_det
+                    
                 
             XtoY_loss.backward()
             optimiser.step()
@@ -700,6 +730,9 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type = int, nargs = "?", default = 27, help = "random seed for reproducibility")
     ap.add_argument("--pred-file", action = "store_true", help = "switch on creation of file with concept and task preds for test set")
     ap.add_argument("--freeze-encoder", action = "store_true", help = "switch on freezing encoder after XtoC training")
+    ap.add_argument("--ortho-sc", action = "store_true", help = "switch on orthogonality constraint in SC")
+    ap.add_argument("--indep-sc", action = "store_true", help = "switch on linear independence constraint in SC")
+    ap.add_argument("--lambda-ortho", type = float, nargs = "?", default = 0.1, help = "weight for orthogonality constraint")
     args = ap.parse_args()
 
     set_seed(args.seed)
