@@ -18,6 +18,7 @@ pd.options.mode.chained_assignment = None
 import numpy as np 
 from utils import set_seed
 import os
+import wandb
 
 
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -350,6 +351,12 @@ def train_and_evaluate(args):
             XtoY_loss = loss_y(XtoY_output.squeeze(), batch.y.squeeze())
             joint_loss = XtoY_loss + XtoC_loss * args.lambda_1
 
+            wandb.log({
+                "epoch" : i + 1,
+                "loss_y" : XtoY_loss,
+                "loss_c" : XtoC_loss
+            })
+
             # joint loss with regularisation for SC output:
             if args.side_channel:
                 if args.sc_ce_loss:
@@ -362,6 +369,11 @@ def train_and_evaluate(args):
                     sc_reg = (SC_preds.sum(axis = 1) / SC_preds.size(1)).sum() / SC_preds.size(0)
 
                 joint_loss += sc_reg * args.lambda_2
+
+            wandb.log({
+                "epoch" : i + 1,
+                "sc_sparsity_mean_sum" : sc_reg
+            })
 
             # L1 regularisation for CtoY layer to ensure concept sparsity
             if args.ctoy_reg:
@@ -406,6 +418,10 @@ def train_and_evaluate(args):
                 id = torch.eye(args.sc_out_dim, device = DEVICE, dtype = sc_weights.dtype)
                 so_constraint = torch.linalg.matrix_norm(gram - id, ord = "fro")**2
                 joint_loss += args.lambda_ortho * so_constraint
+                wandb.log({
+                    "epoch" : i + 1,
+                    "sc_ortho" : so_constraint
+                })
 
             # linear independence via det of Gram matrix
             if args.indep_sc:
@@ -418,14 +434,22 @@ def train_and_evaluate(args):
                 gram = sc_weights_norm.T @ sc_weights_norm
                 id = torch.eye(args.sc_out_dim, device = DEVICE, dtype = sc_weights.dtype)
                 gram_reg = gram + 1e-6 * id
+                mode = None
                 try:
+                    mode = "chol"
                     chol = torch.linalg.cholesky(gram_reg)
-                    log_det = 2.0 * torch.log(torch.diagonal(chol)).sum()
+                    log_det = torch.log(torch.diagonal(chol)).sum()
                 except RuntimeError:
+                    mode = "eigvalsh"
                     eigvals = torch.linalg.eigvalsh(gram_reg).clamp_min(1e-6)
                     log_det = torch.log(eigvals).sum()
+                #print(f"{log_det.detach().item() = }")
 
-                joint_loss += args.lambda_ortho * log_det
+                joint_loss += args.lambda_ortho * (-log_det)
+                wandb.log({
+                    "epoch" : i + 1,
+                    "sc_indep" : -log_det
+                })
         
                 
             joint_loss.backward()
@@ -511,6 +535,7 @@ def train_and_evaluate(args):
             torch.save(encoder, f'{args.output_dir}/encoder_{args.model_name}.pth')
             torch.save(ModelXtoCtoY, f'{args.output_dir}/ModelXtoCtoY_{args.model_name}.pth')
 
+    wandb.finish()
 
     ## test loop ##
     encoder = torch.load(f'{args.output_dir}/encoder_{args.model_name}.pth', weights_only = False)
@@ -655,5 +680,8 @@ if __name__ == "__main__":
     args = ap.parse_args()
 
     set_seed(args.seed)
+
+    wandb.init(project = "cbm_loss_magnitudes", 
+               name = args.model_name)
 
     train_and_evaluate(args)
